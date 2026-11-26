@@ -701,7 +701,7 @@ func (config ConfigLXC) Validate(current *ConfigLXC, version Version) (err error
 		}
 	}
 	if config.Pool != nil && config.Pool.String() != "" {
-		if err = config.Pool.Validate(); err != nil {
+		if err = config.Pool.Validate(version); err != nil {
 			return
 		}
 	}
