@@ -14,6 +14,7 @@ import (
 	"time"
 
 	"github.com/Telmate/proxmox-api-go/internal/body"
+	"github.com/Telmate/proxmox-api-go/internal/noCopy"
 	"github.com/Telmate/proxmox-api-go/internal/util"
 )
 
@@ -54,6 +55,7 @@ type (
 	}
 
 	qemuGuestClient struct {
+		_         noCopy.True
 		api       *clientAPI
 		oldClient *Client
 	}
@@ -334,6 +336,7 @@ func (config ConfigQemu) create(ctx context.Context, client *Client, ca *clientA
 	var pool PoolName
 	if config.Pool != nil && *config.Pool != "" {
 		params["pool"] = *config.Pool
+		pool = *config.Pool
 	}
 	var id GuestID
 	var node NodeName
@@ -553,7 +556,7 @@ func (config ConfigQemu) mapToApiCreate(version Version, resizeDisks bool) (map[
 	}
 	if config.Tags != nil {
 		if v := config.Tags.mapToApiCreateLower(); v != "" {
-			builder.WriteString("&" + qemuApiKeyTags + "=")
+			builder.WriteString("&" + guestApiKeyTags + "=")
 			builder.WriteString(v)
 		}
 	}
@@ -624,12 +627,12 @@ func (config ConfigQemu) mapToApiUpdate(currentLegacy *ConfigQemu, current confi
 	if config.Tags != nil {
 		if cur := current.raw.GetTags(); len(cur) != 0 {
 			if v, ok := config.Tags.mapToApiUpdate(cur); ok {
-				builder.WriteString("&" + qemuApiKeyTags + "=")
+				builder.WriteString("&" + guestApiKeyTags + "=")
 				builder.WriteString(v)
 			}
 		} else {
 			if v := config.Tags.mapToApiCreate(); v != "" {
-				builder.WriteString("&" + qemuApiKeyTags + "=")
+				builder.WriteString("&" + guestApiKeyTags + "=")
 				builder.WriteString(v)
 			}
 		}
@@ -886,9 +889,19 @@ func (config ConfigQemu) updateNoCheck(
 		if err != nil {
 			return
 		}
-		currentLegacy, err = (&rawConfigQemu{a: rawConfig, id: vmr.vmId, node: vmr.node}).get(*vmr)
+		raw := &rawConfigQemu{a: rawConfig, id: vmr.vmId, node: vmr.node}
+		currentLegacy, err = raw.get(*vmr)
 		if err != nil {
 			return
+		}
+		// Moving a disk can change its volume path (e.g. "100/vm-100-disk-0.qcow2" on directory storage becomes "vm-100-disk-0" on LVM).
+		// mapToApiUpdate() builds the disk values from updateConfig, so it has to be based on the refreshed config as well.
+		updateConfig.raw = raw
+		if updateConfig.disks != nil {
+			updateConfig.disks, _ = raw.GetDisks()
+		}
+		if updateConfig.efiDisk != nil {
+			updateConfig.efiDisk = raw.GetEfiDisk()
 		}
 		if rebootRequired { // shutdown vm if reboot is required
 			desiredState, err = shutdownIfRunning(ctx, c, ref, desiredState, allowRestart)
@@ -1540,6 +1553,7 @@ type RawConfigQemu interface {
 var _ RawConfigQemu = (*rawConfigQemu)(nil)
 
 type rawConfigQemu struct {
+	_    noCopy.True
 	a    map[string]any
 	node NodeName
 	id   GuestID
@@ -1630,7 +1644,7 @@ func (raw *rawConfigQemu) GetTablet() bool {
 
 func (raw *rawConfigQemu) GetTags() Tags {
 	var t Tags
-	if v, isSet := raw.a[qemuApiKeyTags]; isSet {
+	if v, isSet := raw.a[guestApiKeyTags]; isSet {
 		t.mapToSDK(v.(string))
 	}
 	return t
@@ -1664,7 +1678,6 @@ const (
 	qemuApiKeyRandomnessDevice  = "rng0"
 	qemuApiKeyTPM               = "tpmstate0"
 	qemuApiKeyTablet            = "tablet"
-	qemuApiKeyTags              = "tags"
 	qemuApiKeyWatchdog          = "watchdog"
 	qemuPrefixApiKeyDiskIde     = "ide"
 	qemuPrefixApiKeyDiskSCSI    = "scsi"

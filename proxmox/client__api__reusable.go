@@ -2,11 +2,9 @@ package proxmox
 
 import (
 	"context"
-	"encoding/json"
 	"errors"
 	"fmt"
 	"io"
-	"net/http"
 	"strings"
 	"time"
 )
@@ -34,14 +32,9 @@ func (c *clientAPI) getResourceList(ctx context.Context, resourceType string) ([
 
 // Makes a DELETE request without waiting on proxmox for the task to complete.
 // It returns the HTTP error as 'err'.
-func (c *clientAPI) delete(ctx context.Context, url string) (retry bool, err error) {
-	_, retry, err = c.session.delete(ctx, url, nil, nil)
-	return
-}
-
-func (c *clientAPI) deleteRetry(ctx context.Context, url string, tries int) (err error) {
+func (c *clientAPI) delete(ctx context.Context, url string) (err error) {
 	var retry bool
-	for i := range time.Duration(tries) {
+	for i := range time.Duration(RequestRetryCount) {
 		_, retry, err = c.session.delete(ctx, url, nil, nil)
 		if err == nil {
 			return nil
@@ -72,11 +65,11 @@ func (c *clientAPI) deleteTask(ctx context.Context, url string) error {
 }
 
 func (c *clientAPI) deleteTaskNoHighLevelRetry(ctx context.Context, url string) error {
-	var response *http.Response
+	var data responseDataOptional[string]
 	var retry bool
 	var err error
 	for i := range time.Duration(RequestRetryCount) {
-		response, retry, err = c.session.delete(ctx, url, nil, nil)
+		_, retry, err = c.session.deleteJSON(ctx, url, nil, nil, &data, "")
 		if err == nil || !retry {
 			break
 		}
@@ -85,24 +78,30 @@ func (c *clientAPI) deleteTaskNoHighLevelRetry(ctx context.Context, url string) 
 	if err != nil {
 		return err
 	}
-	return c.checkTask(ctx, response)
+	return c.checkTask(ctx, &data)
+}
+
+func (c *clientAPI) getData(ctx context.Context, data any, message, url string) error {
+	return c.getJsonRetry(ctx, url, data, message, RequestRetryCount)
 }
 
 // Same as (c *Client) GetItemConfigMapStringInterface()
+// Phase out in favour of clientAPI.getData()
 func (c *clientAPI) getMap(ctx context.Context, url, text, message string) (map[string]any, error) {
 	var data map[string]any
-	if err := c.getJsonRetry(ctx, url, &data, RequestRetryCount); err != nil {
+	if err := c.getData(ctx, &data, text+" "+message, url); err != nil {
 		return nil, err
 	}
 	if v, ok := data["data"]; ok {
 		return v.(map[string]any), nil
 	}
-	return nil, errors.New(text + " " + message + " not readable")
+	return nil, newResponseDecodeError(text+" "+message, nil)
 }
 
+// Phase out in favour of clientAPI.getData()
 func (c *clientAPI) getList(ctx context.Context, url, text, message string) ([]any, error) {
 	var data map[string]any
-	if err := c.getJsonRetry(ctx, url, &data, RequestRetryCount); err != nil {
+	if err := c.getData(ctx, &data, text+" "+message, url); err != nil {
 		return nil, err
 	}
 	if v, ok := data["data"]; ok {
@@ -111,29 +110,14 @@ func (c *clientAPI) getList(ctx context.Context, url, text, message string) ([]a
 		}
 		return nil, fmt.Errorf("failed to cast response to list, resp: %v", v)
 	}
-	return nil, errors.New(text + " " + message + " not readable")
+	return nil, newResponseDecodeError(text+" "+message, nil)
 }
 
 // Makes a POST request without waiting on proxmox for the task to complete.
 // It returns the HTTP error as 'err'.
-func (c *clientAPI) post(ctx context.Context, url string, body *[]byte) error {
-	return c.postRawRetry(ctx, url, body, RequestRetryCount)
-}
-
-func (c *clientAPI) postMap(ctx context.Context, url string, body *[]byte, text, message string) (map[string]any, error) {
-	data, err := c.postJsonRetry(ctx, url, body, RequestRetryCount)
-	if err != nil {
-		return nil, err
-	}
-	if v, ok := data["data"]; ok {
-		return v.(map[string]any), nil
-	}
-	return nil, errors.New(text + " " + message + " not readable")
-}
-
-func (c *clientAPI) postRawRetry(ctx context.Context, url string, body *[]byte, tries int) (err error) {
+func (c *clientAPI) post(ctx context.Context, url string, body *[]byte) (err error) {
 	var retry bool
-	for i := range time.Duration(tries) {
+	for i := range time.Duration(RequestRetryCount) {
 		_, retry, err = c.session.post(ctx, url, nil, nil, body)
 		if err == nil {
 			return
@@ -146,10 +130,26 @@ func (c *clientAPI) postRawRetry(ctx context.Context, url string, body *[]byte, 
 	return
 }
 
-func (c *clientAPI) postJsonRetry(ctx context.Context, url string, body *[]byte, tries int) (response map[string]any, err error) {
+func (c *clientAPI) postData(ctx context.Context, data any, body *[]byte, message, url string) error {
+	return c.postJsonRetry(ctx, url, body, data, message, RequestRetryCount)
+}
+
+// Phase out in favour of clientAPI.postData()
+func (c *clientAPI) postMap(ctx context.Context, url string, body *[]byte, text, message string) (map[string]any, error) {
+	var data map[string]any
+	if err := c.postData(ctx, &data, body, message, url); err != nil {
+		return nil, err
+	}
+	if v, ok := data["data"]; ok {
+		return v.(map[string]any), nil
+	}
+	return nil, newResponseDecodeError(text+" "+message, nil)
+}
+
+func (c *clientAPI) postJsonRetry(ctx context.Context, url string, body *[]byte, data any, errorPrefix string, tries int) (err error) {
 	var retry bool
 	for i := range time.Duration(tries) {
-		_, retry, err = c.session.postJSON(ctx, url, nil, nil, body, &response)
+		_, retry, err = c.session.postJSON(ctx, url, nil, nil, body, data, errorPrefix)
 		if err == nil {
 			return
 		}
@@ -177,11 +177,11 @@ func (c *clientAPI) postTask(ctx context.Context, url string, body *[]byte) erro
 }
 
 func (c *clientAPI) postTaskNoHighLevelRetry(ctx context.Context, url string, body *[]byte) error {
-	var response *http.Response
+	var data responseDataOptional[string]
 	var retry bool
 	var err error
 	for i := range time.Duration(RequestRetryCount) {
-		response, retry, err = c.session.post(ctx, url, nil, nil, body)
+		_, retry, err = c.session.postJSON(ctx, url, nil, nil, body, &data, "")
 		if err == nil || !retry {
 			break
 		}
@@ -190,7 +190,7 @@ func (c *clientAPI) postTaskNoHighLevelRetry(ctx context.Context, url string, bo
 	if err != nil {
 		return err
 	}
-	return c.checkTask(ctx, response)
+	return c.checkTask(ctx, &data)
 }
 
 // Makes a PUT request without waiting on proxmox for the task to complete.
@@ -232,11 +232,11 @@ func (c *clientAPI) putTask(ctx context.Context, url string, body *[]byte) error
 }
 
 func (c *clientAPI) putTaskNoHighLevelRetry(ctx context.Context, url string, body *[]byte) error {
-	var response *http.Response
+	var data responseDataOptional[string]
 	var retry bool
 	var err error
 	for i := range time.Duration(RequestRetryCount) {
-		response, retry, err = c.session.put(ctx, url, nil, nil, body)
+		_, retry, err = c.session.putJSON(ctx, url, nil, nil, body, &data, "")
 		if err == nil || !retry {
 			break
 		}
@@ -245,31 +245,23 @@ func (c *clientAPI) putTaskNoHighLevelRetry(ctx context.Context, url string, bod
 	if err != nil {
 		return err
 	}
-	return c.checkTask(ctx, response)
+	return c.checkTask(ctx, &data)
 }
 
 // checkTask polls the API to check if the Proxmox task has been completed.
 // It returns the body of the HTTP response and any HTTP error occurred during the request.
-func (c *clientAPI) checkTask(ctx context.Context, resp *http.Response) error {
-	taskResponse, err := responseJSON(resp)
-	if err != nil {
-		return err
-	}
-	if v, ok := taskResponse["errors"]; ok {
-		errMsg, _ := json.MarshalIndent(v, "", "  ")
-		return errors.New(string(errMsg))
-	}
-	upID, ok := taskResponse["data"]
-	if !ok { // when we try to get a response for a task that doesn't produce a task.
+func (c *clientAPI) checkTask(ctx context.Context, data *responseDataOptional[string]) error {
+	// Not sure if this is a real failure state.
+	if data.Data == nil { // when we try to get a response for a task that doesn't produce a task.
 		if c.featureFlags.PanicOnInvalidTask {
 			panic("We got a response from the API that doesn't contain a task ID. This is unexpected and should be investigated.")
 		}
 		return nil
 	}
 	if c.featureFlags.AsyncTask {
-		return newTask(ctx, c, upID.(string), TaskStatusCheckInterval*time.Second).WaitForCompletion()
+		return newTask(ctx, c, *data.Data, TaskStatusCheckInterval*time.Second).WaitForCompletion()
 	}
-	return c.waitForCompletion(ctx, upID.(string))
+	return c.waitForCompletion(ctx, *data.Data)
 }
 
 // waitForCompletion - poll the API for task completion
@@ -301,7 +293,7 @@ func (c *clientAPI) getTaskExitStatus(ctx context.Context, taskUpID string) (boo
 	url := "/nodes/" + node + "/tasks/" + taskUpID + "/status"
 	for i := range time.Duration(RequestRetryCount) {
 		var retry bool
-		_, retry, err = c.session.getJSON(ctx, url, nil, nil, dataPtr)
+		_, retry, err = c.session.getJSON(ctx, url, nil, nil, dataPtr, "task status")
 		if err == nil || !retry {
 			break
 		}
@@ -334,11 +326,11 @@ func (c *clientAPI) getTaskExitStatus(ctx context.Context, taskUpID string) (boo
 		TaskID:  taskUpID}
 }
 
-func (c *clientAPI) getJsonRetry(ctx context.Context, url string, data *map[string]any, tries int) error {
+func (c *clientAPI) getJsonRetry(ctx context.Context, url string, data any, errorMSG string, tries int) error {
 	var err error
 	var retry bool
 	for i := range time.Duration(tries) {
-		_, retry, err = c.session.getJSON(ctx, url, nil, nil, data)
+		_, retry, err = c.session.getJSON(ctx, url, nil, nil, data, errorMSG)
 		if err == nil {
 			return nil
 		}

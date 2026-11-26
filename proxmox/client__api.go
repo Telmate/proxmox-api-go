@@ -40,12 +40,11 @@ func (c *clientAPI) createHaRule(ctx context.Context, params map[string]any) err
 }
 
 func (c *clientAPI) deleteHaResource(ctx context.Context, id GuestID) error {
-	return c.deleteRetry(ctx, "/cluster/ha/resources/"+id.String(), 3)
+	return c.delete(ctx, "/cluster/ha/resources/"+id.String())
 }
 
 func (c *clientAPI) deleteHaRule(ctx context.Context, id HaRuleID) error {
-	_, err := c.delete(ctx, "/cluster/ha/rules/"+id.String())
-	return err
+	return c.delete(ctx, "/cluster/ha/rules/"+id.String())
 }
 
 func (c *clientAPI) getGuestConfig(ctx context.Context, ref guestRef) (vmConfig map[string]any, err error) {
@@ -130,4 +129,12 @@ func (c clientAPI) postAgent(ctx context.Context, id GuestID, node NodeName, opt
 		return v, nil
 	}
 	return nil, errors.New(text + " " + message + " not readable")
+}
+
+func (c *clientAPI) termProxy(ctx context.Context, ref guestRef) (*term, error) {
+	var data responseData[term]
+	if err := c.postData(ctx, &data, nil, "terminal proxy", "/nodes/"+ref.Node.String()+"/"+ref.Type.String()+"/"+ref.ID.String()+"/termproxy"); err != nil {
+		return nil, err
+	}
+	return data.Data, nil
 }
