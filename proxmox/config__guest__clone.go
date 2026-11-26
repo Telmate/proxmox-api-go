@@ -96,7 +96,8 @@ func (linked CloneLinked) Validate() (err error) {
 		}
 	}
 	if linked.Pool != nil {
-		if err = linked.Pool.Validate(); err != nil {
+		// No cluster version in scope -> permissive default (see PoolName.Validate).
+		if err = linked.Pool.Validate(Version{}); err != nil {
 			return
 		}
 	}
@@ -133,7 +134,8 @@ func (full CloneLxcFull) Validate() error {
 		}
 	}
 	if full.Pool != nil {
-		if err := full.Pool.Validate(); err != nil {
+		// No cluster version in scope -> permissive default (see PoolName.Validate).
+		if err := full.Pool.Validate(Version{}); err != nil {
 			return err
 		}
 	}
@@ -177,7 +179,8 @@ func (full CloneQemuFull) Validate() error {
 		}
 	}
 	if full.Pool != nil {
-		if err := full.Pool.Validate(); err != nil {
+		// No cluster version in scope -> permissive default (see PoolName.Validate).
+		if err := full.Pool.Validate(Version{}); err != nil {
 			return err
 		}
 	}

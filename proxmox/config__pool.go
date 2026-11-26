@@ -54,8 +54,22 @@ type (
 
 var _ PoolInterface = (*poolClient)(nil)
 
+// clusterVersion returns the Proxmox VE version if it is already known in this session, otherwise Version{} (unknown).
+// It never triggers an API call itself so that validation stays side-effect free; unknown versions fall back to the permissive rule set.
+func (c *poolClient) clusterVersion() Version {
+	if c == nil || c.oldClient == nil {
+		return Version{}
+	}
+	c.oldClient.versionMutex.Lock()
+	defer c.oldClient.versionMutex.Unlock()
+	if v := c.oldClient.version; v != nil {
+		return *v
+	}
+	return Version{}
+}
+
 func (c *poolClient) AddMembers(ctx context.Context, pool PoolName, guests []GuestID, storages []StorageName) error {
-	if err := pool.Validate(); err != nil {
+	if err := pool.Validate(c.clusterVersion()); err != nil {
 		return err
 	}
 	for i := range guests {
@@ -75,7 +89,7 @@ func (c *poolClient) AddMembersNoCheck(ctx context.Context, pool PoolName, guest
 }
 
 func (c *poolClient) Create(ctx context.Context, config ConfigPool) error {
-	if err := config.Validate(); err != nil {
+	if err := config.Validate(c.clusterVersion()); err != nil {
 		return err
 	}
 	// TODO check permissions
@@ -87,7 +101,7 @@ func (c *poolClient) CreateNoCheck(ctx context.Context, config ConfigPool) error
 }
 
 func (c *poolClient) Delete(ctx context.Context, pool PoolName) (bool, error) {
-	if err := pool.Validate(); err != nil {
+	if err := pool.Validate(c.clusterVersion()); err != nil {
 		return false, err
 	}
 	return c.DeleteNoCheck(ctx, pool)
@@ -98,7 +112,7 @@ func (c *poolClient) DeleteNoCheck(ctx context.Context, pool PoolName) (bool, er
 }
 
 func (c *poolClient) Exists(ctx context.Context, pool PoolName) (bool, error) {
-	if err := pool.Validate(); err != nil {
+	if err := pool.Validate(c.clusterVersion()); err != nil {
 		return false, err
 	}
 	// TODO check permissions
@@ -119,7 +133,7 @@ func (c *poolClient) ListNoCheck(ctx context.Context) (RawPools, error) {
 }
 
 func (c *poolClient) Read(ctx context.Context, pool PoolName) (RawPoolInfo, error) {
-	if err := pool.Validate(); err != nil {
+	if err := pool.Validate(c.clusterVersion()); err != nil {
 		return nil, err
 	}
 	// TODO check permissions
@@ -138,7 +152,7 @@ func (c *poolClient) ReadNoCheck(ctx context.Context, pool PoolName) (RawPoolInf
 }
 
 func (c *poolClient) RemoveMembers(ctx context.Context, pool PoolName, guests []GuestID, storages []StorageName) error {
-	if err := pool.Validate(); err != nil {
+	if err := pool.Validate(c.clusterVersion()); err != nil {
 		return err
 	}
 	for i := range guests {
@@ -155,7 +169,7 @@ func (c *poolClient) RemoveMembersNoCheck(ctx context.Context, pool PoolName, gu
 }
 
 func (c *poolClient) Set(ctx context.Context, config ConfigPool) error {
-	if err := config.Validate(); err != nil {
+	if err := config.Validate(c.clusterVersion()); err != nil {
 		return err
 	}
 	// TODO check permissions
@@ -174,7 +188,7 @@ func (c *poolClient) SetNoCheck(ctx context.Context, config ConfigPool) error {
 }
 
 func (c *poolClient) Update(ctx context.Context, config ConfigPool) error {
-	if err := config.Validate(); err != nil {
+	if err := config.Validate(c.clusterVersion()); err != nil {
 		return err
 	}
 	return c.UpdateNoCheck(ctx, config)
@@ -402,9 +416,10 @@ func (config ConfigPool) UpdateNoCheck(ctx context.Context, c *Client) error {
 	return c.New().Pool.UpdateNoCheck(ctx, config)
 }
 
-func (config ConfigPool) Validate() error {
+// Validate checks the ConfigPool against the rules of the given Proxmox VE version (see PoolName.Validate).
+func (config ConfigPool) Validate(version Version) error {
 	// TODO: Add validation for Guests and Comment
-	return config.Name.Validate()
+	return config.Name.Validate(version)
 }
 
 type (
@@ -751,11 +766,23 @@ const (
 	PoolName_Error_NotExists         string = "Pool doesn't exist"
 	PoolName_Error_Exists            string = "Pool already exists"
 	PoolName_Error_NoGuestsSpecified string = "no guests specified"
+
+	// PoolName_Error_NestedUnsupported is returned for nested pool IDs (with '/') when the cluster version is known to be below 8.1, where PVE does not support them yet.
+	PoolName_Error_NestedUnsupported string = "nested pool ID containing '/' is only supported from Proxmox VE 8.1 on; use a flat pool ID for older versions"
 )
 
 // From PVE 8.1 on, pools can be created in sub-pools (nested pool ids),
 // e.g. "Hardware/Test".
 var regex_PoolName = regexp.MustCompile(`^([a-zA-Z0-9_-]+/)*[a-zA-Z0-9_-]+$`)
+
+// nestedPoolIDSupported reports whether the given Proxmox VE version allows nested pool IDs (with '/').
+// An unknown version (Version{}) is treated as supported to stay permissive; PVE itself enforces its own rules.
+func nestedPoolIDSupported(version Version) bool {
+	if version.Major == 0 { // unknown
+		return true
+	}
+	return version.Major > 8 || (version.Major == 8 && version.Minor >= 1)
+}
 
 func (pool PoolName) addGuests(
 	ctx context.Context, c *clientAPI, oldClient *Client,
@@ -968,12 +995,18 @@ func (pool PoolName) SetGuestsNoChecks(ctx context.Context, c *Client, guestID [
 
 func (pool PoolName) String() string { return string(pool) } // String is for fmt.Stringer.
 
-func (pool PoolName) Validate() error {
+// Validate checks the PoolName against the rules of the given Proxmox VE version (version switch):
+// nested pool IDs containing '/' are only accepted from PVE 8.1 on; below that, flat names
+// ([a-zA-Z0-9_-]) remain valid. An unknown Version{} is treated as supported so callers without a live connection keep working — the server enforces its own rules in any case.
+func (pool PoolName) Validate(version Version) error {
 	if pool == "" {
 		return errors.New(PoolName_Error_Empty)
 	}
 	if len(pool) > 1024 {
 		return errors.New(PoolName_Error_Length)
+	}
+	if !nestedPoolIDSupported(version) && strings.Contains(string(pool), "/") {
+		return errors.New(PoolName_Error_NestedUnsupported)
 	}
 	if !regex_PoolName.MatchString(string(pool)) {
 		return errors.New(PoolName_Error_Characters)
