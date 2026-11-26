@@ -275,6 +275,52 @@ func Test_poolClient_Create(t *testing.T) {
 	}
 }
 
+// Test_poolClient_Create_NestedPoolID_VersionGate verifies the runtime behavior of the version switch:
+// nested pool IDs (with '/') are accepted for PVE >= 8.1 and unknown versions, but rejected with a clear
+// error when this session's cached cluster version is below 8.1 — all without triggering any additional API call during validation.
+func Test_poolClient_Create_NestedPoolID_VersionGate(t *testing.T) {
+	t.Parallel()
+	tests := []struct {
+		name     string
+		prime    string // "" = do not prime the cached version (unknown -> permissive default)
+		pool     ConfigPool
+		requests []mockServer.Request
+		err      error
+	}{
+		{name: `Nested pool ID, unknown version -> accepted`,
+			pool:     ConfigPool{Name: "Hardware/Test"},
+			requests: mockServer.RequestsPost("/pools", map[string]any{"poolid": "Hardware/Test"})},
+		{name: `Nested pool ID, PVE 8.1 cached -> accepted without extra version call`,
+			prime:    "8.1.4",
+			pool:     ConfigPool{Name: "Hardware/Test/VMs"},
+			requests: mockServer.RequestsPost("/pools", map[string]any{"poolid": "Hardware/Test/VMs"})},
+		{name: `Nested pool ID, PVE 8.0 cached -> rejected (pre-8.1 rule), no requests made`,
+			prime: "8.0.6",
+			pool:  ConfigPool{Name: "Hardware/Test"},
+			err:   errors.New(PoolName_Error_NestedUnsupported)},
+		{name: `Nested pool ID, PVE 7.x cached -> rejected (pre-8.1 rule), no requests made`,
+			prime: "7.4.0",
+			pool:  ConfigPool{Name: "Test/Hardware"},
+			err:   errors.New(PoolName_Error_NestedUnsupported)},
+	}
+	server, c := testMockServerInit(t)
+	for _, test := range tests {
+		t.Run(test.name, func(t *testing.T) {
+			c.clearVersion()
+			if test.prime != "" { // prime the session's cached cluster version; this is the only /version request of this subtest.
+				server.Set(mockServer.RequestsVersion(test.prime), t)
+				_, err := c.Version(context.Background())
+				require.NoError(t, err)
+				server.Clear(t)
+			}
+			server.Set(test.requests, t)
+			err := c.New().Pool.Create(context.Background(), test.pool)
+			require.Equal(t, test.err, err)
+			server.Clear(t)
+		})
+	}
+}
+
 func Test_poolClient_List(t *testing.T) {
 	t.Parallel()
 	const path = "/pools"
@@ -1183,25 +1229,34 @@ func Test_RawConfigPool_Get(t *testing.T) {
 func Test_ConfigPool_Validate(t *testing.T) {
 	t.Parallel()
 	tests := []struct {
-		name   string
-		input  ConfigPool
-		output error
+		name    string
+		input   ConfigPool
+		version Version
+		output  error
 	}{
 		{name: "Valid PoolName",
 			input: ConfigPool{Name: PoolName(test_data_pool.PoolName_Legal())}},
+		{name: `Valid nested PoolName on PVE 8.1`,
+			input:   ConfigPool{Name: "Hardware/Test"},
+			version: Version{Major: 8, Minor: 1}},
+		{name: `Nested PoolName rejected pre-8.1 (legacy rule)`,
+			input:   ConfigPool{Name: "Test/Hardware"},
+			version: Version{Major: 7, Minor: 4},
+			output:  errors.New(PoolName_Error_NestedUnsupported)},
 		{name: "Invalid PoolName Empty",
 			input:  ConfigPool{Name: ""},
 			output: errors.New(PoolName_Error_Empty)},
 		{name: "Invalid PoolName Length",
-			input:  ConfigPool{Name: PoolName(test_data_pool.PoolName_Max_Illegal())},
-			output: errors.New(PoolName_Error_Length)},
+			input:   ConfigPool{Name: PoolName(test_data_pool.PoolName_Max_Illegal())},
+			version: Version{Major: 8, Minor: 1},
+			output:  errors.New(PoolName_Error_Length)},
 		{name: "Invalid PoolName Characters",
 			input:  ConfigPool{Name: PoolName(test_data_pool.PoolName_Error_Characters()[0])},
 			output: errors.New(PoolName_Error_Characters)},
 	}
 	for _, test := range tests {
 		t.Run(test.name, func(t *testing.T) {
-			require.Equal(t, test.output, test.input.Validate())
+			require.Equal(t, test.output, test.input.Validate(test.version))
 		})
 	}
 }
@@ -1815,26 +1870,31 @@ func Test_RawPoolStorage_GetName(t *testing.T) {
 
 func Test_PoolName_Validate(t *testing.T) {
 	t.Parallel()
+	allLegals := append(append([]string{}, test_data_pool.PoolName_Legals()...), test_data_pool.PoolName_Nested()...)
 	tests := []struct {
-		name   string
-		input  []string
-		output error
+		name    string
+		input   []string
+		version Version
+		output  error
 	}{
-		{name: `Valid PoolName`,
-			input: test_data_pool.PoolName_Legals()},
-		{name: `Invalid Empty`,
-			output: errors.New(PoolName_Error_Empty)},
-		{name: `Invalid Length`,
-			input:  []string{test_data_pool.PoolName_Max_Illegal()},
-			output: errors.New(PoolName_Error_Length)},
-		{name: `Invalid Characters`,
-			input:  test_data_pool.PoolName_Error_Characters(),
-			output: errors.New(PoolName_Error_Characters)},
+		{name: `Valid PoolNames, unknown version (permissive default)`, input: allLegals},
+		{name: `Flat PoolNames valid on PVE 7.4 (legacy rule)`, input: test_data_pool.PoolName_Legals(), version: Version{Major: 7, Minor: 4}},
+		{name: `Flat PoolNames valid on PVE 8.0`, input: test_data_pool.PoolName_Legals(), version: Version{Major: 8}},
+		{name: `Nested PoolNames valid from PVE 8.1 on`, input: test_data_pool.PoolName_Nested(), version: Version{Major: 8, Minor: 1}},
+		{name: `Nested PoolNames also valid on future major versions`, input: test_data_pool.PoolName_Nested(), version: Version{Major: 9}},
+		{name: `Nested PoolNames rejected on PVE 7.4 (legacy rule)`, input: test_data_pool.PoolName_Nested(), version: Version{Major: 7, Minor: 4}, output: errors.New(PoolName_Error_NestedUnsupported)},
+		{name: `Nested PoolNames rejected on PVE 8.0 (pre-8.1 rule)`, input: test_data_pool.PoolName_Nested(), version: Version{Major: 8}, output: errors.New(PoolName_Error_NestedUnsupported)},
+		{name: `Malformed nested PoolNames invalid even from PVE 8.1 on`, input: test_data_pool.PoolName_Nested_Malformed(), version: Version{Major: 8, Minor: 1}, output: errors.New(PoolName_Error_Characters)},
+		{name: `Invalid Empty`, input: []string{""}, output: errors.New(PoolName_Error_Empty)},
+		{name: `Invalid Length on PVE 8.1`, input: []string{test_data_pool.PoolName_Max_Illegal()}, version: Version{Major: 8, Minor: 1}, output: errors.New(PoolName_Error_Length)},
+		{name: `Invalid Characters`, input: test_data_pool.PoolName_Error_Characters(), output: errors.New(PoolName_Error_Characters)},
+		{name: `Non-slash invalid characters rejected on PVE 7.4 too (version independent)`, input: test_data_pool.PoolName_Error_Characters(), version: Version{Major: 7, Minor: 4}, output: errors.New(PoolName_Error_Characters)},
 	}
 	for _, test := range tests {
 		t.Run(test.name, func(t *testing.T) {
+			require.NotEmpty(t, test.input)
 			for _, input := range test.input {
-				require.Equal(t, test.output, PoolName(input).Validate())
+				require.Equal(t, test.output, PoolName(input).Validate(test.version))
 			}
 		})
 	}

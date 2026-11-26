@@ -1106,7 +1106,7 @@ func (config ConfigQemu) Validate(current *ConfigQemu, version Version) (err err
 		}
 	}
 	if config.Pool != nil && *config.Pool != "" {
-		if err = config.Pool.Validate(); err != nil {
+		if err = config.Pool.Validate(version); err != nil {
 			return
 		}
 	}
