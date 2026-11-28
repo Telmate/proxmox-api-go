@@ -3,7 +3,7 @@ package test_data_pool
 import "strings"
 
 func PoolName_Error_Characters() []string {
-	return strings.Split("`~!@#$%^&*()=+{}[]|\\;:'\"<,>.?/", "")
+	return strings.Split("`~!@#$%^&*()=+{}[]|\\;:'\"<,>?/", "")
 }
 
 // 1024 valid charaters
@@ -22,11 +22,12 @@ func PoolName_Legal() string {
 
 // Has all the legal runes for th PoolName type.
 func PoolName_Legals() []string {
-	legalRunes := strings.Split("abcdefghijklmnopqrstuvwxyzABCDEFGHIJKLMNOPQRSTUVWXYZ1234567890-_", "")
+	legalRunes := strings.Split("abcdefghijklmnopqrstuvwxyzABCDEFGHIJKLMNOPQRSTUVWXYZ1234567890-_.", "")
 	legalStrings := []string{
 		"pool1",
 		"pOol-1",
 		"PooL_1",
+		"example.com",
 		PoolName_Legal(),
 		PoolName_Max_Legal(),
 	}
