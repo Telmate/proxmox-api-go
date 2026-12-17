@@ -4,11 +4,14 @@ import (
 	"errors"
 	"strings"
 
+	"github.com/Telmate/proxmox-api-go/internal/body"
 	"github.com/Telmate/proxmox-api-go/internal/util"
 )
 
 type EfiDisk struct {
-	Format *QemuDiskFormat `json:"format,omitempty"` // Never nil when returned
+	// ImportFrom initializes a new EFI disk from a volume ID or a file on the node.
+	ImportFrom string          `json:"import_from,omitempty"`
+	Format     *QemuDiskFormat `json:"format,omitempty"` // Never nil when returned
 
 	// Due to a bug in PVE MsCertType can not be set, only returned.
 	MsCertType      *EfiMsCertType `json:"ms-cert-type,omitempty"`
@@ -32,7 +35,12 @@ func (efi EfiDisk) mapToApiCreate(b *strings.Builder) {
 	if efi.Storage != nil {
 		b.WriteString(efi.Storage.String())
 	}
-	b.WriteString(colon + "1")
+	if efi.ImportFrom != "" {
+		b.WriteString(colon + "0" + comma + "import-from" + equal)
+		b.WriteString(body.Escape(efi.ImportFrom))
+	} else {
+		b.WriteString(colon + "1")
+	}
 	if efi.Format != nil {
 		b.WriteString(comma + qemuEfiDiskSettingsKeyFormat + equal)
 		b.WriteString(efi.Format.String())
@@ -43,6 +51,8 @@ func (efi EfiDisk) mapToApiCreate(b *strings.Builder) {
 	// }
 	if efi.PreEnrolledKeys != nil && *efi.PreEnrolledKeys {
 		b.WriteString(comma + qemuEfiDiskSettingsKeyPreEnrolledKeys + equal + "1")
+	} else if efi.ImportFrom != "" {
+		b.WriteString(comma + qemuEfiDiskSettingsKeyPreEnrolledKeys + equal + "0")
 	}
 	if efi.Type != nil && *efi.Type != EfiDiskTypeUnset {
 		b.WriteString(comma + qemuEfiDiskSettingsKeyType + equal)
@@ -128,6 +138,17 @@ func (efi EfiDisk) Validate(current *EfiDisk) error {
 }
 
 func (efi *EfiDisk) validateCreate() error {
+	if efi.ImportFrom != "" {
+		if efi.Delete {
+			return errors.New("cannot import and delete an EFI disk")
+		}
+		if efi.Type == nil || *efi.Type == EfiDiskTypeUnset || efi.PreEnrolledKeys == nil {
+			return errors.New("importing an EFI disk requires Type and PreEnrolledKeys")
+		}
+		if strings.TrimSpace(efi.ImportFrom) == "" || strings.ContainsAny(efi.ImportFrom, ",\x00\r\n") {
+			return errors.New("invalid EFI disk import source")
+		}
+	}
 	if efi.Delete {
 		return nil
 	}
@@ -141,6 +162,9 @@ func (efi *EfiDisk) validateCreate() error {
 }
 
 func (efi *EfiDisk) validateUpdate() error {
+	if efi.ImportFrom != "" {
+		return errors.New("cannot import over an existing EFI disk")
+	}
 	if efi.Delete {
 		return nil
 	}

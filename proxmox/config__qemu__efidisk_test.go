@@ -12,6 +12,20 @@ func testData_ConfigQemu_EfiDisk_Api() qemuTestsApiFunc {
 	return qemuTestsApiFunc(func() qemuTestsAPI {
 		return qemuTestsAPI{
 			createUpdate: []qemuTestCaseAPI{
+				{name: `Import with explicit false`,
+					config: &ConfigQemu{EfiDisk: &EfiDisk{
+						Storage:         new(StorageName("local-lvm")),
+						ImportFrom:      "local:import/vars.raw",
+						PreEnrolledKeys: new(false),
+						Type:            new(EfiDiskType4M)}},
+					body: map[string]string{"efidisk0": "local-lvm%3A0%2Cimport-from%3Dlocal%3Aimport%2Fvars.raw%2Cpre-enrolled-keys%3D0%2Cefitype%3D4m"}},
+				{name: `Import with explicit true`,
+					config: &ConfigQemu{EfiDisk: &EfiDisk{
+						Storage:         new(StorageName("local-lvm")),
+						ImportFrom:      "/tmp/vars&test.fd",
+						PreEnrolledKeys: new(true),
+						Type:            new(EfiDiskType4M)}},
+					body: map[string]string{"efidisk0": "local-lvm%3A0%2Cimport-from%3D%2Ftmp%2Fvars%26test.fd%2Cpre-enrolled-keys%3D1%2Cefitype%3D4m"}},
 				{name: `PreEnrolledKeys True`,
 					config: &ConfigQemu{EfiDisk: &EfiDisk{
 						PreEnrolledKeys: new(true)}},
@@ -433,4 +447,29 @@ func Test_RawConfigQemu_GetEfiDisk(t *testing.T) {
 func Test_RawConfigQemu_EfiDisk_Get(t *testing.T) {
 	t.Parallel()
 	testData_EfiDiskGet().Test(t)
+}
+
+func Test_EfiDisk_ImportFrom(t *testing.T) {
+	t.Parallel()
+	disk := EfiDisk{
+		Storage:         new(StorageName("local-lvm")),
+		ImportFrom:      "local:import/vars.raw",
+		Type:            new(EfiDiskType4M),
+		PreEnrolledKeys: new(false),
+	}
+	require.NoError(t, disk.Validate(nil))
+	require.Error(t, disk.Validate(&EfiDisk{}))
+	for _, change := range []func(*EfiDisk){
+		func(d *EfiDisk) { d.Type = nil },
+		func(d *EfiDisk) { d.Type = new(EfiDiskTypeUnset) },
+		func(d *EfiDisk) { d.PreEnrolledKeys = nil },
+		func(d *EfiDisk) { d.Delete = true },
+		func(d *EfiDisk) { d.ImportFrom = "local:import/vars.raw,format=raw" },
+		func(d *EfiDisk) { d.ImportFrom = " " },
+		func(d *EfiDisk) { d.ImportFrom = "vars\n" },
+	} {
+		bad := disk
+		change(&bad)
+		require.Error(t, bad.Validate(nil))
+	}
 }
