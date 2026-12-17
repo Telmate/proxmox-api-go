@@ -434,3 +434,27 @@ func Test_RawConfigQemu_EfiDisk_Get(t *testing.T) {
 	t.Parallel()
 	testData_EfiDiskGet().Test(t)
 }
+
+func TestEfiDiskMsCertMarker(t *testing.T) {
+	t.Parallel()
+	require.NoError(t, EfiMsCertTypeUnset.Validate())
+	require.Empty(t, EfiMsCertTypeUnset.String())
+	require.Error(t, EfiMsCertType(-1).Validate())
+	for _, marker := range []string{"2011", "2023", "2023k", "unknown"} {
+		t.Run(marker, func(t *testing.T) {
+			raw := rawConfigQemu{a: map[string]any{
+				"efidisk0": "local-lvm:vm-100-disk-0,efitype=4m,ms-cert=" + marker + ",pre-enrolled-keys=1,size=528K",
+			}}
+			disk := raw.GetEfiDisk()
+			require.NotNil(t, disk)
+			require.Equal(t, new(true), disk.PreEnrolledKeys)
+			if marker == "unknown" {
+				require.Nil(t, disk.MsCertType)
+				return
+			}
+			require.NotNil(t, disk.MsCertType)
+			require.NoError(t, disk.MsCertType.Validate())
+			require.Equal(t, marker, disk.MsCertType.String())
+		})
+	}
+}

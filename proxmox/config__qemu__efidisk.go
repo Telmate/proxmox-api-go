@@ -208,6 +208,9 @@ const (
 	EfiMsCertTypeUnset EfiMsCertType = 0
 	EfiMsCertType2011  EfiMsCertType = 2011
 	EfiMsCertType2023  EfiMsCertType = 2023
+	// PVE distinguishes the 2023k marker from the original 2023 marker.
+	// The numeric value is an enum identifier. Use String for the PVE value.
+	EfiMsCertType2023K EfiMsCertType = 20230
 )
 
 const EfiMsCertType_Error = "invalid efi ms-cert type"
@@ -218,15 +221,16 @@ func (e EfiMsCertType) String() string {
 		return "2011"
 	case EfiMsCertType2023:
 		return "2023"
+	case EfiMsCertType2023K:
+		return "2023k"
 	default:
 		return ""
 	}
 }
 
-// TODO test
 func (e EfiMsCertType) Validate() error {
 	switch e {
-	case EfiMsCertTypeUnset, EfiMsCertType2011, EfiMsCertType2023:
+	case EfiMsCertTypeUnset, EfiMsCertType2011, EfiMsCertType2023, EfiMsCertType2023K:
 		return nil
 	default:
 		return errors.New(EfiMsCertType_Error)
@@ -255,6 +259,8 @@ func (raw *rawConfigQemu) GetEfiDisk() *EfiDisk {
 				disk.MsCertType = util.Pointer(EfiMsCertType2011)
 			case "2023":
 				disk.MsCertType = util.Pointer(EfiMsCertType2023)
+			case "2023k":
+				disk.MsCertType = util.Pointer(EfiMsCertType2023K)
 			}
 		}
 		if v, ok := settings[qemuEfiDiskSettingsKeyPreEnrolledKeys]; ok {
