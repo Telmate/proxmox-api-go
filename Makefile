@@ -48,6 +48,7 @@ test_integration_api: # Integration, setting this higher can exhaust the depth o
 		./test/api/Connection/... \
 		./test/api/Group/... \
 		./test/api/lxc/... \
+		./test/api/Network/... \
 		./test/api/Pool/... \
 		./test/api/qemu/... \
 		./test/api/Snapshot/... \
