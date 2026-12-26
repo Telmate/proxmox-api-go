@@ -34,6 +34,6 @@ type responseDataOptional[T any] struct {
 
 type responseError struct {
 	_       noCopy.True
-	Error   *map[string]any `json:"error,omitempty"`
+	Error   *map[string]any `json:"errors,omitempty"`
 	Message *string         `json:"message,omitempty"`
 }
