@@ -53,10 +53,10 @@ func _create_vm_spec(network bool) pxapi.ConfigQemu {
 
 func _create_network_spec() pxapi.ConfigNetwork {
 	config := pxapi.ConfigNetwork{
-		Type:      "bridge",
+		Type:      pxapi.NetworkInterfaceTypeBridge,
 		Iface:     "vmbr0",
 		Node:      "pve",
-		Autostart: true,
+		Autostart: util.Pointer(true),
 	}
 
 	return config

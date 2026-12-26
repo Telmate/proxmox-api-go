@@ -5,6 +5,7 @@ type ClientNew struct {
 	Group     GroupInterface
 	Guest     GuestInterface
 	LxcGuest  LxcGuestInterface
+	Network   NetworkInterface
 	Node      NodeInterface
 	Pool      PoolInterface
 	QemuAgent QemuAgentInterface
