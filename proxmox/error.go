@@ -165,12 +165,14 @@ func (e *ResponseDecodeError) Unwrap() error { return e.nested }
 //	const (
 //		ResourceTypePool
 //		ResourceTypeGuest
+//		ResourceTypeNetwork
 //	)
 type ResourceType int8
 
 const (
 	ResourceTypePool ResourceType = iota + 1
 	ResourceTypeGuest
+	ResourceTypeNetwork
 )
 
 func (r ResourceType) String() string {
@@ -179,6 +181,8 @@ func (r ResourceType) String() string {
 		return "pool"
 	case ResourceTypeGuest:
 		return "guest"
+	case ResourceTypeNetwork:
+		return "network"
 	}
 	return ""
 }

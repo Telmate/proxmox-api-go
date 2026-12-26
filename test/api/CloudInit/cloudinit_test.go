@@ -23,7 +23,7 @@ func Test_Cloud_Init_VM(t *testing.T) {
 	client := Test.GetClient()
 	c := client.New()
 
-	err := configNetwork.CreateNetwork(ctx, client)
+	err := c.Network.Create(ctx, configNetwork)
 	require.NoError(t, err)
 	_, err = Test.GetClient().ApplyNetwork(ctx, "pve")
 	require.NoError(t, err)

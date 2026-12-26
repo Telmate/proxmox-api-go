@@ -176,3 +176,20 @@ func Benchmark_Json(b *testing.B) {
 		})
 	}
 }
+
+func Test_ResponseError_Unmarshal(t *testing.T) {
+	t.Parallel()
+	var bodyObj responseError
+	raw := []byte(`{"message":"Parameter verification failed.\n","data":null,"errors":{"iface":"interface does not exist"}}`)
+	require.NoError(t, json.Unmarshal(raw, &bodyObj))
+	require.NotNil(t, bodyObj.Message)
+	require.Equal(t, "Parameter verification failed.\n", *bodyObj.Message)
+	require.NotNil(t, bodyObj.Error)
+	require.Equal(t, map[string]any{"iface": "interface does not exist"}, *bodyObj.Error)
+
+	var msgOnly responseError
+	require.NoError(t, json.Unmarshal([]byte(`{"message":"permission check failed\n"}`), &msgOnly))
+	require.NotNil(t, msgOnly.Message)
+	require.Equal(t, "permission check failed\n", *msgOnly.Message)
+	require.Nil(t, msgOnly.Error)
+}

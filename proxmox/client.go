@@ -175,6 +175,7 @@ func (c *Client) New() ClientNew {
 		Group:     &groupClient{oldClient: c, api: apiClientPtr},
 		Guest:     &guestClient{oldClient: c, api: apiClientPtr},
 		LxcGuest:  &lxcGuestClient{oldClient: c, api: apiClientPtr},
+		Network:   &networkClient{oldClient: c, api: apiClientPtr},
 		Node:      &nodeClient{oldClient: c, api: apiClientPtr},
 		Pool:      &poolClient{oldClient: c, api: apiClientPtr},
 		QemuAgent: &qemuAgentClient{oldClient: c, api: apiClientPtr},

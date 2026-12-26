@@ -820,13 +820,13 @@ func main() {
 	case "createNetwork":
 		config, err := proxmox.NewConfigNetworkFromJSON(GetConfig(*fConfigFile))
 		failError(err)
-		failError(config.CreateNetwork(ctx, c))
+		failError(c.New().Network.Create(ctx, *config))
 		log.Printf("Network %s has been created\n", config.Iface)
 
 	case "updateNetwork":
 		config, err := proxmox.NewConfigNetworkFromJSON(GetConfig(*fConfigFile))
 		failError(err)
-		failError(config.UpdateNetwork(ctx, c))
+		failError(c.New().Network.Update(ctx, *config))
 		log.Printf("Network %s has been updated\n", config.Iface)
 
 	case "deleteNetwork":
