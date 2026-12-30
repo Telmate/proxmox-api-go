@@ -176,7 +176,7 @@ func (c ConfigContent) Validate() error {
 }
 
 // Download a file from a URL to a Proxmox storage location
-func DownloadFromURL(ctx context.Context, client *Client, config ConfigContent) (err error) {
+func DownloadFromUrl(ctx context.Context, client *Client, config ConfigContent) (err error) {
 	err = config.Validate()
 
 	if err != nil {

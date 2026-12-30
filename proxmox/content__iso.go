@@ -49,7 +49,7 @@ func (content ConfigContent_Iso) Validate() (err error) {
 // Download an Iso file from a given URL.
 // https://pve.proxmox.com/pve-docs/api-viewer/#/nodes/{node}/storage/{storage}/download-url
 func DownloadIsoFromUrl(ctx context.Context, client *Client, content ConfigContent_Iso) error {
-	return DownloadFromURL(
+	return DownloadFromUrl(
 		ctx,
 		client,
 		ConfigContent{
