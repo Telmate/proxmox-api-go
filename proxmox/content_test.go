@@ -54,6 +54,7 @@ func test_Content_ContentType_Input() []ContentType {
 		ContentType_Iso,
 		ContentType_Snippets,
 		ContentType_Template,
+		ContentType_Import,
 		"invalid input",
 		contentType_Backup_ApiValue,
 		contentType_Container_ApiValue,
@@ -61,6 +62,7 @@ func test_Content_ContentType_Input() []ContentType {
 		contentType_Iso_ApiValue,
 		contentType_Snippets_ApiValue,
 		contentType_Template_ApiValue,
+		contentType_Import_ApiValue,
 		"",
 	}
 }
@@ -91,6 +93,10 @@ func test_Content_ContentType_Output() []test_Content_ContentType {
 		},
 		{
 			ApiValue: contentType_Template_ApiValue,
+			err:      nil,
+		},
+		{
+			ApiValue: contentType_Import_ApiValue,
 			err:      nil,
 		},
 		{

@@ -16,12 +16,14 @@ const (
 	ContentType_Iso                ContentType = "iso"
 	ContentType_Snippets           ContentType = "snippets"
 	ContentType_Template           ContentType = "template"
+	ContentType_Import             ContentType = "import"
 	contentType_Backup_ApiValue    ContentType = "backup"
 	contentType_Container_ApiValue ContentType = "rootdir"
 	contentType_DiskImage_ApiValue ContentType = "images"
 	contentType_Snippets_ApiValue  ContentType = "snippets"
 	contentType_Iso_ApiValue       ContentType = "iso"
 	contentType_Template_ApiValue  ContentType = "vztmpl"
+	contentType_Import_ApiValue    ContentType = "import"
 )
 
 // Converts the user friendly enum value to a value the proxmox api understands.
@@ -39,7 +41,10 @@ func (c ContentType) toApiValue() ContentType {
 		return contentType_Snippets_ApiValue
 	case ContentType_Template, contentType_Template_ApiValue:
 		return contentType_Template_ApiValue
+	case ContentType_Import:
+		return contentType_Import_ApiValue
 	}
+
 	return ""
 }
 
@@ -55,7 +60,7 @@ func (c ContentType) toApiValueAndValidate() (api ContentType, err error) {
 
 // Returns a list of all enum options.
 func (c ContentType) enumList() string {
-	return string(ContentType_Backup) + "," + string(ContentType_Container) + "," + string(ContentType_DiskImage) + "," + string(ContentType_Iso) + "," + string(ContentType_Snippets) + "," + string(ContentType_Template)
+	return string(ContentType_Backup) + "," + string(ContentType_Container) + "," + string(ContentType_DiskImage) + "," + string(ContentType_Iso) + "," + string(ContentType_Snippets) + "," + string(ContentType_Template) + "," + string(ContentType_Import)
 }
 
 // Returns an error if the enum value is invalid.
