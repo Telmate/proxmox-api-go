@@ -48,10 +48,18 @@ func (content ConfigContent_Iso) Validate() (err error) {
 
 // Download an Iso file from a given URL.
 // https://pve.proxmox.com/pve-docs/api-viewer/#/nodes/{node}/storage/{storage}/download-url
-func DownloadIsoFromUrl(ctx context.Context, client *Client, content ConfigContent_Iso) (err error) {
-	_, err = client.PostWithTask(ctx, content.mapToApiValues(), "/nodes/"+content.Node+"/storage/"+content.Storage+"/download-url")
-	if err != nil {
-		return err
-	}
-	return nil
+func DownloadIsoFromUrl(ctx context.Context, client *Client, content ConfigContent_Iso) error {
+	return DownloadFromUrl(
+		ctx,
+		client,
+		ConfigContent{
+			Node:              content.Node,
+			Storage:           content.Storage,
+			ContentType:       DownloadContentType_ISO,
+			Filename:          content.Filename,
+			DownloadUrl:       content.DownloadUrl,
+			Checksum:          content.Checksum,
+			ChecksumAlgorithm: ChecksumAlgorithm(content.ChecksumAlgorithm),
+		},
+	)
 }
